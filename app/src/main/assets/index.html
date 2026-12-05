@@ -98,6 +98,9 @@ svg.i{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-widt
 #camSvg{position:absolute;pointer-events:none;overflow:visible}
 #camFlash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .3s}
 #camFlash.on{opacity:.85;transition:none}
+#kFocus{position:absolute;width:70px;height:70px;margin:-35px 0 0 -35px;border:2px solid #ffd54a;border-radius:50%;pointer-events:none;opacity:0;transform:scale(1.4);transition:transform .25s,opacity .25s}
+#kFocus.on{opacity:1;transform:scale(1)}
+.ctop{display:flex;gap:6px;align-items:center;justify-content:center;flex-wrap:wrap}
 .cmsg{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:rgb(0 0 0/.62);padding:8px 16px;border-radius:20px;font-weight:700;font-size:14px;margin:0;white-space:nowrap}
 .cbot{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:14px 18px calc(16px + env(safe-area-inset-bottom));gap:10px}
 .shut{width:80px;height:80px;border-radius:50%;border:0;padding:6px;cursor:pointer;background:conic-gradient(var(--acc) calc(var(--p,0)*1turn),#ffffff 0)}
@@ -224,7 +227,7 @@ svg.i{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-widt
 <section id="v-cam" class="view dark" hidden>
  <div class="top">
   <button class="ic" id="kClose" aria-label="Fechar câmera"><svg class="i"><use href="#i-x"/></svg></button>
-  <span class="t"><button class="tog" id="kAuto" aria-pressed="true">Captura automática</button></span>
+  <span class="t ctop"><button class="tog" id="kAuto" aria-pressed="true">Automática</button><button class="tog" id="kHd" aria-pressed="true" hidden>Foto HD</button></span>
   <button class="ic" id="kTorch" aria-label="Lanterna" aria-pressed="false" hidden><svg class="i"><use href="#i-bolt"/></svg></button>
   <span id="kTorchGap" style="width:48px"></span>
  </div>
@@ -232,6 +235,7 @@ svg.i{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-widt
   <video id="kV" playsinline muted autoplay></video>
   <svg id="camSvg"><polygon id="kPoly" fill="rgba(35,70,255,.18)" stroke="#5b7bff" stroke-width="6" stroke-linejoin="round" points=""/></svg>
   <div id="camFlash"></div>
+  <div id="kFocus"></div>
   <p class="cmsg" id="kMsg">Aponte para o documento</p>
  </div>
  <div class="cbot">
@@ -354,7 +358,7 @@ async function loadBitmap(blob) {
 async function importImage(file) {
   const bmp = await loadBitmap(file);
   const W0 = bmp.width || bmp.naturalWidth, H0 = bmp.height || bmp.naturalHeight;
-  const k = Math.min(1, 2600 / Math.max(W0, H0));
+  const k = Math.min(1, 3600 / Math.max(W0, H0));
   const cv = mk(Math.round(W0 * k), Math.round(H0 * k)); cx(cv).drawImage(bmp, 0, 0, cv.width, cv.height);
   if (bmp.close) bmp.close();
   return { cv, blob: await toBlob(cv, 'image/jpeg', 0.92) };
@@ -563,7 +567,7 @@ onmessage=async e=>{const {id,t}=e.data;
 if(t==='resize'){try{const b=await createImageBitmap(e.data.blob);const c=mk(b.width,b.height);c.getContext('2d').drawImage(b,0,0);if(b.close)b.close();const r=await enc(c,e.data.max,e.data.q);postMessage({id,blob:r.blob,w:r.w,h:r.h});}catch(err){postMessage({id,error:String(err&&err.message||err)})}return;}
 const {pid,key,bmp,quad,filter,rot}=e.data;try{
  let wc=cache.get(pid);
- if(!wc||wc.k!==key){ if(!bmp) throw new Error('nosrc'); const c=mk(bmp.width,bmp.height); cx(c).drawImage(bmp,0,0); if(bmp.close) bmp.close(); wc={k:key,img:warp(c,quad,2200)}; cache.delete(pid); cache.set(pid,wc); while(cache.size>4) cache.delete(cache.keys().next().value); }
+ if(!wc||wc.k!==key){ if(!bmp) throw new Error('nosrc'); const c=mk(bmp.width,bmp.height); cx(c).drawImage(bmp,0,0); if(bmp.close) bmp.close(); wc={k:key,img:warp(c,quad,3000)}; cache.delete(pid); cache.set(pid,wc); while(cache.size>4) cache.delete(cache.keys().next().value); }
  else if(bmp&&bmp.close) bmp.close();
  const f=filterImg(wc.img,filter); let cv=mk(f.width,f.height); cv.getContext('2d').putImageData(f,0,0); cv=rotate(cv,rot);
  const full=await enc(cv,1e9,0.88), med=await enc(cv,${QM[0]},${QM[1]});
@@ -583,7 +587,7 @@ function runWorker(p, key, bmp) {
 async function processMain(p, key) {
   const src = await getSrc(p);
   let wc = warpCache.get(p.id);
-  if (!wc || wc.k !== key) { wc = { k: key, img: warp(src, p.quad, 2200) }; warpCache.set(p.id, wc); trim(warpCache, 3); }
+  if (!wc || wc.k !== key) { wc = { k: key, img: warp(src, p.quad, 3000) }; warpCache.set(p.id, wc); trim(warpCache, 3); }
   const f = filterImg(wc.img, p.filter);
   let cv = mk(f.width, f.height); cv.getContext('2d').putImageData(f, 0, 0);
   cv = rotate(cv, p.rot);
@@ -806,24 +810,44 @@ const kV = $('#kV'), detCv = mk(2, 2);
 const inFrame = (() => { try { return window.top !== window; } catch (e) { return true; } })();
 let autoOn = true; try { autoOn = localStorage.getItem('autoCap') !== '0'; } catch (e) { }
 function useSystemCamera() { camIn.click(); }
+let hdOn = true; try { hdOn = localStorage.getItem('hdCap') !== '0'; } catch (e) { }
+const withTimeout = (pr, ms) => Promise.race([pr, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
 async function startCam() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || (inFrame && !NATIVE)) { useSystemCamera(); return; }
   let stream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1920 } } });
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } } });
   } catch (e) {
     const r = await dialog({ title: 'Câmera indisponível', body: '<p>Não foi possível abrir a câmera dentro do app. Verifique se a permissão de câmera está liberada, ou use a câmera do sistema.</p>', actions: [{ label: 'Cancelar', v: null }, { label: 'Usar câmera do sistema', v: 'sys', pri: 1 }] });
     if (r.v === 'sys') useSystemCamera();
     return;
   }
   const track = stream.getVideoTracks()[0];
-  try { await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch (e) { }
-  cam = { stream, track, doc: curDoc || newDoc(), n: 0, done: 0, queue: Promise.resolve(), stable: 0, prev: null, armed: true, last: null, busy: false, torch: false, saved: !!curDoc };
+  let caps = {}; try { caps = track.getCapabilities ? track.getCapabilities() : {}; } catch (e) { }
+  // Foco, exposição e balanço de branco automáticos e contínuos, quando o celular oferece
+  const adv = {};
+  if ((caps.focusMode || []).includes('continuous')) adv.focusMode = 'continuous';
+  if ((caps.exposureMode || []).includes('continuous')) adv.exposureMode = 'continuous';
+  if ((caps.whiteBalanceMode || []).includes('continuous')) adv.whiteBalanceMode = 'continuous';
+  if (Object.keys(adv).length) try { await track.applyConstraints({ advanced: [adv] }); } catch (e) { }
+  // Câmera de fotos do celular (resolução máxima do sensor)
+  let ic = null, photo = null;
+  if ('ImageCapture' in window) {
+    try {
+      ic = new ImageCapture(track);
+      const pc = await withTimeout(ic.getPhotoCapabilities(), 2500);
+      photo = { w: pc.imageWidth && pc.imageWidth.max, h: pc.imageHeight && pc.imageHeight.max };
+    } catch (e) { ic = ic || null; photo = null; }
+  }
+  if (!ic) { // sem câmera de fotos: pede o vídeo na maior resolução possível
+    try { if (caps.width && caps.width.max) await track.applyConstraints({ width: { ideal: Math.min(caps.width.max, 3264) }, height: { ideal: Math.min(caps.height.max, 2448) } }); } catch (e) { }
+  }
+  cam = { stream, track, caps, ic, photo, doc: curDoc || newDoc(), n: 0, done: 0, queue: Promise.resolve(), stable: 0, sharp: [], prev: null, armed: true, last: null, busy: false, torch: false, saved: !!curDoc };
   kV.srcObject = stream;
   try { await kV.play(); } catch (e) { }
-  let caps = {}; try { caps = track.getCapabilities ? track.getCapabilities() : {}; } catch (e) { }
   $('#kTorch').hidden = !caps.torch; $('#kTorchGap').hidden = !!caps.torch;
   $('#kAuto').setAttribute('aria-pressed', autoOn);
+  $('#kHd').hidden = !ic; $('#kHd').setAttribute('aria-pressed', hdOn);
   $('#kCount').textContent = '0'; $('#kThumb').style.backgroundImage = ''; $('#kThumb').hidden = true;
   show('cam'); camLoop();
 }
@@ -842,6 +866,15 @@ function drawCamQuad(q) {
 const kMsg = m => { const e = $('#kMsg'); if (e.textContent !== m) e.textContent = m; };
 const ring = v => $('#kShoot').style.setProperty('--p', v);
 const maxMove = (a, b) => Math.max(...a.map((p, i) => Math.hypot(p[0] - b[i][0], p[1] - b[i][1])));
+function sharpness(c) {
+  const w = c.width, h = c.height, d = cx(c).getImageData(0, 0, w, h).data, g = new Float32Array(w * h);
+  for (let i = 0, j = 0; i < w * h; i++, j += 4) g[i] = 0.299 * d[j] + 0.587 * d[j + 1] + 0.114 * d[j + 2];
+  let s = 0, s2 = 0, n = 0;
+  for (let y = Math.floor(h * 0.2); y < h * 0.8; y++) for (let x = Math.floor(w * 0.2); x < w * 0.8; x++) {
+    const i = y * w + x, l = 4 * g[i] - g[i - 1] - g[i + 1] - g[i - w] - g[i + w]; s += l; s2 += l * l; n++;
+  }
+  return n ? s2 / n - (s / n) ** 2 : 0;
+}
 function camLoop() {
   if (!cam) return;
   if (kV.videoWidth && !document.hidden) {
@@ -850,6 +883,7 @@ function camLoop() {
     cx(detCv).drawImage(kV, 0, 0, detCv.width, detCv.height);
     let q = detectQuad(detCv, true);
     if (q) { q = q.map(([x, y]) => [x / s, y / s]); if (area(q) < kV.videoWidth * kV.videoHeight * 0.12) q = null; }
+    cam.sharpNow = q ? sharpness(detCv) : 0;
     drawCamQuad(q); autoLogic(q);
   }
   cam.timer = setTimeout(camLoop, 160);
@@ -865,24 +899,55 @@ function autoLogic(q) {
     else { ring(0); kMsg('Foto tirada · troque a página'); return; }
   }
   cam.stable = moved < 0.018 ? cam.stable + 1 : 0;
+  if (!cam.stable) cam.sharp = [];
+  cam.sharp.push(cam.sharpNow); if (cam.sharp.length > 10) cam.sharp.shift();
   const need = 6; ring(Math.min(1, cam.stable / need));
   kMsg(cam.stable ? 'Segure firme…' : 'Documento encontrado');
-  if (cam.stable >= need) { cam.stable = 0; shoot(); }
+  // Só fotografa quando a imagem está nítida (não tremida, já focada)
+  const best = Math.max(...cam.sharp), focused = cam.sharpNow >= best * 0.85 || cam.stable >= need + 8;
+  if (cam.stable >= need && focused) { cam.stable = 0; cam.sharp = []; shoot(); }
+}
+async function grabPhoto(k) {
+  // Foto pela câmera de fotos do celular, em resolução máxima; se falhar, usa o quadro do vídeo
+  if (!(k.ic && hdOn)) return null;
+  try {
+    const set = {};
+    if (k.photo && k.photo.w) { set.imageWidth = k.photo.w; set.imageHeight = k.photo.h; }
+    const blob = await withTimeout(k.ic.takePhoto(set), 5000);
+    const bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' });
+    const sc = Math.min(1, 4000 / Math.max(bmp.width, bmp.height));
+    const c = mk(Math.round(bmp.width * sc), Math.round(bmp.height * sc));
+    const g = cx(c); g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, c.width, c.height); if (bmp.close) bmp.close();
+    return c;
+  } catch (e) { console.warn('takePhoto', e); return null; }
 }
 async function shoot() {
   if (!cam || cam.busy || !kV.videoWidth) return;
-  cam.busy = true;
-  const c = mk(kV.videoWidth, kV.videoHeight); cx(c).drawImage(kV, 0, 0);
+  const k = cam; k.busy = true;
+  const frame = mk(kV.videoWidth, kV.videoHeight); cx(frame).drawImage(kV, 0, 0);
+  const prevQ = k.prev ? k.prev.map(p => p.slice()) : null;
+  const hd = k.ic && hdOn;
+  if (hd) { kMsg('Fotografando… segure'); ring(1); }
+  let c = await grabPhoto(k);
+  if (cam !== k) return;
   const f = $('#camFlash'); f.classList.add('on'); setTimeout(() => f.classList.remove('on'), 60);
   try { if (navigator.vibrate) navigator.vibrate(30); } catch (e) { }
-  const q = detectQuad(c, true) || (cam.prev ? cam.prev.map(p => p.slice()) : detectQuad(c));
-  cam.last = q; cam.armed = false; ring(0);
+  let q;
+  if (c) {
+    q = detectQuad(c, true);
+    if (!q && prevQ && Math.abs(c.width / c.height - frame.width / frame.height) < 0.03) { const sx = c.width / frame.width; q = prevQ.map(([x, y]) => [x * sx, y * sx]); }
+    if (!q) q = detectQuad(c);
+  } else {
+    c = frame;
+    q = detectQuad(c, true) || prevQ || detectQuad(c);
+  }
+  k.last = prevQ || (c === frame ? q : null); k.armed = false; ring(0);
   const p = { id: uid(), src: null, quad: q, rot: 0, filter: defFilter() };
-  cam.n++; $('#kCount').textContent = cam.n; $('#kThumb').hidden = false;
+  k.n++; $('#kCount').textContent = k.n; $('#kThumb').hidden = false;
   const t = mk(116, Math.round(116 * c.height / c.width)); t.getContext('2d').drawImage(c, 0, 0, t.width, t.height);
   $('#kThumb').style.backgroundImage = `url(${t.toDataURL('image/jpeg', 0.6)})`;
-  const k = cam; k.queue = k.queue.then(() => processShot(k, p, c));
-  setTimeout(() => { if (cam) cam.busy = false; }, 450);
+  k.queue = k.queue.then(() => processShot(k, p, c));
+  setTimeout(() => { if (cam === k) k.busy = false; }, hd ? 150 : 450);
 }
 async function processShot(k, p, c) {
   try {
@@ -903,6 +968,29 @@ async function finishCam() {
   else curDoc ? openDoc(curDoc) : goHome();
 }
 $('#kShoot').onclick = () => { cam && (cam.stable = 0); shoot(); };
+$('#kBox').addEventListener('click', async e => {
+  if (!cam || !kV.videoWidth) return;
+  const b = $('#kBox').getBoundingClientRect(), r = videoRect();
+  const x = (e.clientX - b.left - r.x) / r.w, y = (e.clientY - b.top - r.y) / r.h;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return;
+  const fr = $('#kFocus'); fr.style.left = (e.clientX - b.left) + 'px'; fr.style.top = (e.clientY - b.top) + 'px';
+  fr.classList.add('on'); clearTimeout(fr._t); fr._t = setTimeout(() => fr.classList.remove('on'), 900);
+  const c = cam.caps || {}, adv = {};
+  if (c.pointsOfInterest) adv.pointsOfInterest = [{ x, y }];
+  if ((c.focusMode || []).includes('single-shot')) adv.focusMode = 'single-shot';
+  if ((c.exposureMode || []).includes('single-shot')) adv.exposureMode = 'single-shot';
+  if (!Object.keys(adv).length) return;
+  const k = cam;
+  try { await k.track.applyConstraints({ advanced: [adv] }); } catch (err) { return; }
+  clearTimeout(k.refocus);
+  k.refocus = setTimeout(() => { // volta ao foco contínuo depois de alguns segundos
+    if (cam !== k) return; const back = {};
+    if ((c.focusMode || []).includes('continuous')) back.focusMode = 'continuous';
+    if ((c.exposureMode || []).includes('continuous')) back.exposureMode = 'continuous';
+    k.track.applyConstraints({ advanced: [back] }).catch(() => { });
+  }, 4000);
+});
+$('#kHd').onclick = () => { hdOn = !hdOn; $('#kHd').setAttribute('aria-pressed', hdOn); try { localStorage.setItem('hdCap', hdOn ? '1' : '0'); } catch (e) { } toast(hdOn ? 'Foto HD ligada: resolução máxima da câmera' : 'Foto HD desligada: captura mais rápida'); };
 $('#kDone').onclick = finishCam;
 $('#kClose').onclick = finishCam;
 $('#kThumb').onclick = finishCam;
